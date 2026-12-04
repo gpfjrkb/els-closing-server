@@ -1,0 +1,24 @@
+# 文本默认统一 LF，避免跨平台差异
+* text=auto eol=lf
+
+# Windows 脚本保持 CRLF
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# 二进制
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.zip binary
+*.7z binary
+*.tar binary
+*.gz binary
+*.sqlite3 binary
+*.pem binary
+*.key binary
+*.p12 binary

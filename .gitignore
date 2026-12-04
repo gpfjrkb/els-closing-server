@@ -1,0 +1,66 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+coverage.xml
+htmlcov/
+
+# uv / tooling
+.uv/
+uv.lock.bak
+
+# 运行资产（不入库，保留说明与清单模板）
+data/*
+!data/README.md
+analysis/*
+!analysis/README.md
+assets/*
+!assets/README.md
+!assets/manifest.example.json
+state/
+logs/
+runtime/
+reports/
+tmp/
+scratch/
+
+# 数据库与证书
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.pem
+*.key
+*.crt
+*.p12
+
+# 会话与凭据
+.env
+.env.*
+*.session.json
+session*.json
+secrets/
+*.token
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地缓存
+.runtime-cache/
+.launcher-cache/
