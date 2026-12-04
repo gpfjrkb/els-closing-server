@@ -5,6 +5,7 @@ description = "A high-performance game world server runtime for a legacy MMO cli
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "aiosqlite>=0.20",
     "fastapi>=0.115",
     "pycryptodome>=3.21",
     "sqlalchemy[asyncio]>=2.0.36",
@@ -12,7 +13,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-sqlite = ["aiosqlite>=0.20"]
 postgres = ["asyncpg>=0.30"]
 mysql = ["aiomysql>=0.2"]
 migrations = ["alembic>=1.14"]
@@ -30,7 +30,6 @@ packages = ["src/els_server"]
 
 [dependency-groups]
 dev = [
-    "aiosqlite>=0.20",
     "alembic>=1.14",
     "httpx>=0.28",
     "pytest>=8.3",

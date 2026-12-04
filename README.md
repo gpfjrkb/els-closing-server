@@ -60,8 +60,8 @@ uv run alembic upgrade head        # 生产/部署用迁移；本地也可用 au
 ## 数据库
 
 - ORM：SQLAlchemy 2.0 async，同一套模型适配 SQLite / PostgreSQL / MySQL。
-- SQLite 驱动 `aiosqlite` 是可选依赖：本地/测试用 `uv sync --dev` 或 `--extra sqlite`；
-  生产用 `uv sync --no-dev --extra postgres`（或 `--extra mysql`），运行时不再携带 SQLite 驱动。
+- 默认带 `aiosqlite`，SQLite 开箱可用；PostgreSQL / MySQL 装对应 extra：
+  `uv sync --extra postgres` 或 `uv sync --extra mysql`。
 - 默认 `sqlite+aiosqlite` 只是本地默认；生产把 `database_url` 换成对应后端。
 - `auto_create_schema = true` 只用于本地；生产用 Alembic 迁移。
 - 写路径经 `WriteBehind` 批提交，业务代码不直接开事务。

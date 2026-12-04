@@ -57,7 +57,7 @@ Python 一律 `uv run`，不要 `pip` / 系统 Python。
 - 模型放 `models.py`；每个新表配一条 Alembic revision。
 - 业务写入走 `WriteBehind`；不要在请求路径里直接提交长事务。
 - 本地可开 `auto_create_schema`；生产只走 `alembic upgrade head`。
-- `aiosqlite` 是 SQLite 的可选驱动（`sqlite` extra / dev 组）；生产不装。
+- `aiosqlite` 默认随运行时安装，用于 SQLite；PostgreSQL/MySQL 用对应 extra。
 - `database_url` 不得把密码提交进仓库；部署用环境变量或本地配置。
 
 ## 规则

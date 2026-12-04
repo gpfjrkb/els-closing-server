@@ -144,6 +144,7 @@ name = "els-closing-server"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "aiosqlite" },
     { name = "fastapi" },
     { name = "pycryptodome" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -160,13 +161,9 @@ mysql = [
 postgres = [
     { name = "asyncpg" },
 ]
-sqlite = [
-    { name = "aiosqlite" },
-]
 
 [package.dev-dependencies]
 dev = [
-    { name = "aiosqlite" },
     { name = "alembic" },
     { name = "httpx" },
     { name = "pytest" },
@@ -177,7 +174,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiomysql", marker = "extra == 'mysql'", specifier = ">=0.2" },
-    { name = "aiosqlite", marker = "extra == 'sqlite'", specifier = ">=0.20" },
+    { name = "aiosqlite", specifier = ">=0.20" },
     { name = "alembic", marker = "extra == 'migrations'", specifier = ">=1.14" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.115" },
@@ -185,11 +182,10 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]
-provides-extras = ["sqlite", "postgres", "mysql", "migrations"]
+provides-extras = ["postgres", "mysql", "migrations"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "aiosqlite", specifier = ">=0.20" },
     { name = "alembic", specifier = ">=1.14" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "pytest", specifier = ">=8.3" },
