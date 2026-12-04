@@ -1,16 +1,22 @@
 # 示例配置。复制为 config/server.toml 后按部署环境修改。
-# 真实配置包含路径与证书位置，不入库。
+# 真实配置与证书不入库。
 
 [server]
-mode = "friends"
 host = "127.0.0.1"
 port = 19400
-profile = "integrated_dx11"
 max_connections = 192
-economy_workers = 2
-client_probe_port = 19401
-state_file = "state/integrated.sqlite3"
-accounts_file = "state/accounts.sqlite3"
-tls_cert = "config/server-cert.pem"
-tls_key = "config/server-key.pem"
-log_dir = "logs/server"
+idle_timeout = 300.0
+frame_timeout = 15.0
+shutdown_timeout = 15.0
+database = "../state/server.sqlite3"
+log_level = "INFO"
+log_json = true
+dev_mode = false
+
+# 协议层密钥（十六进制，8 字节）。正式握手接入后由协商结果替换。
+mac_key = "c0d3bdc3b7ceb8b8"
+encryption_key = "c7d8c4bfb5e9c0fd"
+
+# TLS 为可选；两者必须同时配置。
+# tls_cert = "server-cert.pem"
+# tls_key = "server-key.pem"

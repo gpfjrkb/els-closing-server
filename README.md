@@ -1,40 +1,46 @@
 # els-closing-server
 
-老式 MMO 客户端的独立服务端运行时。作者停更后从 v315 基线接管。
+老式 MMO 客户端的独立服务端运行时。作者停更后从 v315 基线接管，按我们自己的骨架重构。
 
-**状态：骨架。** 目前只有工程边界、配置模板与 CI；v315 源码与资产在下一步导入。
+v315 原树只作为**仓库外的只读参考**，不复制进本仓库；行为按模块移植进 `src/els_server/`。
 
-## 目标
-
-- 保持线协议与客户端兼容。
-- 领域逻辑保行为；内核逐步换成更清晰的并发、写路径与调度。
-- 先有 golden trace 和压测，再改结构。
-
-## 目录
+## 结构
 
 ```
-els_server/     服务端运行时（待导入）
-gm_console/     GM 控制台（待导入）
-config/         示例配置
-tests/          测试
+src/els_server/
+├─ __main__.py      入口：加载配置、信号、优雅关停
+├─ app.py           组合根与生命周期
+├─ config.py        TOML 配置与校验
+├─ protocol.py      线协议编解码（帧 / 事件 / welcome）
+├─ gateway.py       TLS、帧读取、连接 → 会话
+├─ session.py       每账号串行 mailbox
+├─ world.py         分片锁与周期调度
+├─ domain.py        命令 / 回复 / 处理器注册
+├─ storage.py       SQLite 仓储与写后置队列
+└─ observability.py 结构化日志与计数器
 ```
 
-`data/`、`analysis/`、`assets/`、`state/`、`logs/` 不入库，按资产清单拉取。
-
-## 命令
+## 运行
 
 ```powershell
 uv sync --dev
+Copy-Item config/server.example.toml config/server.toml
+uv run python -m els_server --config config/server.toml
+```
+
+本地联调时把 `dev_mode` 设为 `true`；生产环境必须换成真正的认证实现。
+
+## 检查
+
+```powershell
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest
 ```
 
-## 规则
+## 当前边界
 
-见 [AGENTS.md](AGENTS.md)。
-
-## 说明
-
-本仓库不包含客户端、客户端资源、玩家数据或凭据。
-上游代码的权利与再分发条件由仓库所有者确认。
+- 协议帧、事件、welcome 已实现；游戏业务处理器尚未移植。
+- 认证握手是占位实现；`dev_mode` 仅用于本地。
+- 持久化只有最小 KV 仓储；领域表结构随后续模块加入。
+- 客户端不可改，线格式保持不变。

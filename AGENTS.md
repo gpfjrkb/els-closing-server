@@ -4,21 +4,29 @@
 
 ## 定位
 
-老式 MMO 客户端的独立服务端运行时，从 v315 基线接管。客户端不可改，协议固定。
+老式 MMO 客户端的独立服务端运行时，从 v315 基线**重构**而来。
+
+- v315 原树是仓库外的只读参考，不复制进本仓库。
+- 行为按模块移植到 `src/els_server/`，不是把作者目录整体搬入。
+- 客户端不可改，线协议固定。
 
 三条原则：
 
 1. 保行为，换结构。
-2. 不做全量重写。
+2. 不做全量重写；按模块迁移。
 3. 先测后改。
 
-## 目录
+## 结构
 
-- `els_server/`：服务端运行时
-- `gm_console/`：GM 控制台
-- `config/`：示例配置
-- `tests/`：测试
-- `data/`、`analysis/`、`assets/`、`state/`、`logs/`：运行资产，不入库
+- `src/els_server/protocol.py`：帧、事件、welcome 编解码
+- `src/els_server/gateway.py`：TLS、连接、帧循环
+- `src/els_server/session.py`：每账号串行 mailbox
+- `src/els_server/world.py`：分片锁、周期调度
+- `src/els_server/domain.py`：命令、回复、处理器注册
+- `src/els_server/storage.py`：SQLite 仓储、写后置
+- `src/els_server/app.py`：组合根与生命周期
+- `src/els_server/config.py`：TOML 配置
+- `src/els_server/observability.py`：日志与指标
 
 ## 命令
 
@@ -27,6 +35,7 @@ uv sync --dev
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest
+uv run python -m els_server --config config/server.toml
 ```
 
 Python 一律 `uv run`，不要 `pip` / 系统 Python。
@@ -34,9 +43,9 @@ Python 一律 `uv run`，不要 `pip` / 系统 Python。
 ## 规则
 
 - 不改线协议、帧头、加密、序列号语义。
-- 行为改动先有 golden 或测试。
+- 移植一个领域模块前，先给它写测试或 golden 场景。
 - 公开仓库：不提交凭据、私钥、证书、玩家数据、session、`.env`。
-- `data/`、`analysis/`、`assets/` 走资产清单，不进 git。
+- `data/`、`analysis/`、`assets/`、`state/`、`logs/` 不入库。
 - 提交用中文 Conventional Commits：`<type>(<scope>): <描述>`。
 - `.ps1` UTF-8 BOM + CRLF；`.cmd` UTF-8 无 BOM + CRLF；其余 LF。
 - 一处事实只写一处。

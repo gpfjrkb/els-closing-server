@@ -30,6 +30,11 @@ reports/
 tmp/
 scratch/
 
+# 真实配置与证书
+config/server.toml
+config/*.pem
+config/*.key
+
 # 数据库与证书
 *.sqlite3
 *.sqlite3-wal
