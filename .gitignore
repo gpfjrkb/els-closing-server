@@ -19,14 +19,10 @@ htmlcov/
 .uv/
 uv.lock.bak
 
-# 运行资产（不入库，保留说明与清单模板）
-data/*
-!data/README.md
-analysis/*
-!analysis/README.md
-assets/*
-!assets/README.md
-!assets/manifest.example.json
+# 运行资产（不入库）
+data/
+analysis/
+assets/
 state/
 logs/
 runtime/

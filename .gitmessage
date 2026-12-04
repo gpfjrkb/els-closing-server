@@ -1,9 +1,0 @@
-# <type>(<scope>): <简短描述>
-#
-# type: feat | fix | refactor | style | chore | docs | test | ci | perf
-# scope: 模块、能力或工具链，例如 kernel、protocol、session、storage、gm、ci
-#
-# 标题下空一行，用 "- " 列表逐条说明具体变更：
-# - 改了哪个文件 / 哪个行为 / 哪条规则
-#
-# 不把无关改动混入同一个提交。

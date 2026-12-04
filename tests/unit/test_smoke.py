@@ -10,4 +10,5 @@ def test_repo_layout() -> None:
     root = Path(__file__).resolve().parents[2]
     assert (root / "pyproject.toml").is_file()
     assert (root / "AGENTS.md").is_file()
-    assert (root / "docs" / "architecture.md").is_file()
+    assert (root / "els_server").is_dir()
+    assert (root / "gm_console").is_dir()
