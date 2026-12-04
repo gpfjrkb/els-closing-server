@@ -28,6 +28,7 @@
 - `src/els_server/app.py`：组合根与生命周期
 - `src/els_server/config.py`：TOML 配置
 - `src/els_server/observability.py`：日志与指标
+- `src/els_server/control/`：FastAPI 控制面（独立进程，不承载游戏协议）
 
 ## 命令
 
@@ -38,9 +39,17 @@ uv run ruff format --check .
 uv run pytest
 uv run alembic upgrade head
 uv run python -m els_server --config config/server.toml
+uv run els-control --config config/server.toml --host 127.0.0.1 --port 18765
 ```
 
 Python 一律 `uv run`，不要 `pip` / 系统 Python。
+
+## 控制面规则
+
+- 控制面只做 HTTP/JSON：GM 控制台、玩家自助、健康检查、指标。
+- 游戏协议只能走 asyncio 网关，不要试图塞进 FastAPI/uvicorn。
+- 控制面与游戏服独立进程、独立重启；共享数据库，不共享内存状态。
+- `/api/v1/admin/*` 必须校验 API Key；密钥从环境变量或本地配置读，不入库。
 
 ## 数据库规则
 
@@ -48,6 +57,7 @@ Python 一律 `uv run`，不要 `pip` / 系统 Python。
 - 模型放 `models.py`；每个新表配一条 Alembic revision。
 - 业务写入走 `WriteBehind`；不要在请求路径里直接提交长事务。
 - 本地可开 `auto_create_schema`；生产只走 `alembic upgrade head`。
+- `aiosqlite` 是 SQLite 的可选驱动（`sqlite` extra / dev 组）；生产不装。
 - `database_url` 不得把密码提交进仓库；部署用环境变量或本地配置。
 
 ## 规则
