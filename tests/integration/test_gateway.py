@@ -11,7 +11,8 @@ async def test_ping_roundtrip(tmp_path: Path) -> None:
     config = ServerConfig(
         host="127.0.0.1",
         port=0,
-        database=tmp_path / "db.sqlite3",
+        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'db.sqlite3').as_posix()}",
+        auto_create_schema=True,
         dev_mode=True,
         log_level="WARNING",
         log_json=False,

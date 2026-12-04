@@ -1,18 +1,28 @@
-"""Persistence: a narrow repository and a bounded write-behind queue.
+"""Persistence on SQLAlchemy 2.0 async.
 
-Business code submits typed mutations; one worker commits them in batches.
-Reads go through the same repository but do not share the write batch.
+``database_url`` selects the backend:
+
+- SQLite:   ``sqlite+aiosqlite:///state/server.sqlite3``
+- Postgres: ``postgresql+asyncpg://user:pass@host/db``
+- MySQL:    ``mysql+aiomysql://user:pass@host/db``
+
+Install the matching driver extra (``postgres`` / ``mysql``) for the latter two.
+The write-behind queue stays above the repository so batches are one transaction.
 """
 
 from __future__ import annotations
 
 import asyncio
-import sqlite3
-import threading
-import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
+
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+
+from .models import Base, KVEntry
 
 
 class Repository(Protocol):
@@ -23,54 +33,53 @@ class Repository(Protocol):
     async def close(self) -> None: ...
 
 
-class SqliteRepository:
-    """Minimal durable KV store; domain tables arrive with their modules."""
+class Database:
+    """Async engine and session factory for one logical database."""
 
-    def __init__(self, path: Path) -> None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-        self._db = sqlite3.connect(path, check_same_thread=False)
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=NORMAL")
-        self._db.execute(
-            "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value BLOB NOT NULL, updated_at REAL NOT NULL)"
-        )
-        self._db.commit()
+    def __init__(self, url: str, *, echo: bool = False) -> None:
+        parsed = make_url(url)
+        if parsed.get_backend_name() == "sqlite" and parsed.database and parsed.database != ":memory:":
+            Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
+        self.engine: AsyncEngine = create_async_engine(url, echo=echo, pool_pre_ping=True)
+        self._session_factory = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        async with self._session_factory() as session:
+            yield session
+
+    async def create_schema(self) -> None:
+        """Development helper; production schema changes go through Alembic."""
+        async with self.engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+
+    async def close(self) -> None:
+        await self.engine.dispose()
+
+
+class SqlAlchemyRepository:
+    def __init__(self, database: Database) -> None:
+        self._database = database
 
     async def get(self, key: str) -> bytes | None:
-        return await asyncio.to_thread(self._get, key)
-
-    def _get(self, key: str) -> bytes | None:
-        with self._lock:
-            row = self._db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
-            return row[0] if row else None
+        async with self._database.session() as session:
+            entry = await session.get(KVEntry, key)
+            return entry.value if entry is not None else None
 
     async def put_many(self, items: Sequence[tuple[str, bytes]]) -> None:
         if not items:
             return
-        await asyncio.to_thread(self._put_many, list(items))
-
-    def _put_many(self, items: list[tuple[str, bytes]]) -> None:
-        now = time.time()
-        rows = [(key, value, now) for key, value in items]
-        with self._lock, self._db:
-            self._db.executemany(
-                "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                rows,
-            )
+        now = datetime.now(UTC)
+        async with self._database.session() as session, session.begin():
+            for key, value in items:
+                await session.merge(KVEntry(key=key, value=value, updated_at=now))
 
     async def close(self) -> None:
-        await asyncio.to_thread(self._close)
-
-    def _close(self) -> None:
-        with self._lock:
-            self._db.close()
+        await self._database.close()
 
 
 class WriteBehind:
-    """Bounded queue that commits whatever is ready as one batch."""
+    """Bounded queue that commits whatever is ready as one transaction."""
 
     def __init__(self, repository: Repository, *, max_batch: int = 64, capacity: int = 1024) -> None:
         if max_batch < 1 or capacity < 1:

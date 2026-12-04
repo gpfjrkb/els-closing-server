@@ -23,7 +23,8 @@
 - `src/els_server/session.py`：每账号串行 mailbox
 - `src/els_server/world.py`：分片锁、周期调度
 - `src/els_server/domain.py`：命令、回复、处理器注册
-- `src/els_server/storage.py`：SQLite 仓储、写后置
+- `src/els_server/models.py`：SQLAlchemy 模型
+- `src/els_server/storage.py`：SQLAlchemy 异步仓储、写后置
 - `src/els_server/app.py`：组合根与生命周期
 - `src/els_server/config.py`：TOML 配置
 - `src/els_server/observability.py`：日志与指标
@@ -35,10 +36,19 @@ uv sync --dev
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest
+uv run alembic upgrade head
 uv run python -m els_server --config config/server.toml
 ```
 
 Python 一律 `uv run`，不要 `pip` / 系统 Python。
+
+## 数据库规则
+
+- 只用 SQLAlchemy 2.0 async；不要在业务代码里直接 `sqlite3` 或手写连接。
+- 模型放 `models.py`；每个新表配一条 Alembic revision。
+- 业务写入走 `WriteBehind`；不要在请求路径里直接提交长事务。
+- 本地可开 `auto_create_schema`；生产只走 `alembic upgrade head`。
+- `database_url` 不得把密码提交进仓库；部署用环境变量或本地配置。
 
 ## 规则
 

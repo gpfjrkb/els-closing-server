@@ -6,13 +6,40 @@ import ipaddress
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlencode
+
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
 
 
 class ConfigError(ValueError):
     """Raised when a configuration file is missing or invalid."""
 
 
-@dataclass(frozen=True, slots=True)
+def resolve_sqlite_url(url: URL, base: Path) -> URL:
+    """Resolve a relative SQLite file path against the config directory."""
+    if url.get_backend_name() != "sqlite":
+        return url
+    database = url.database
+    if not database or database == ":memory:":
+        return url
+    path = Path(database)
+    if path.is_absolute():
+        return url
+    return url.set(database=(base / path).resolve().as_posix())
+
+
+def render_database_url(url: URL, *, hide_password: bool = False) -> str:
+    """Render SQLite paths literally; SQLAlchemy otherwise percent-encodes ``:``."""
+    if url.get_backend_name() == "sqlite" and url.database:
+        rendered = f"{url.drivername}:///{url.database}"
+        if url.query:
+            rendered += "?" + urlencode(url.query)
+        return rendered
+    return url.render_as_string(hide_password=hide_password)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 19400
@@ -20,7 +47,8 @@ class ServerConfig:
     idle_timeout: float = 300.0
     frame_timeout: float = 15.0
     shutdown_timeout: float = 15.0
-    database: Path = Path("state/server.sqlite3")
+    database_url: str = "sqlite+aiosqlite:///state/server.sqlite3"
+    auto_create_schema: bool = False
     tls_cert: Path | None = None
     tls_key: Path | None = None
     log_level: str = "INFO"
@@ -50,6 +78,30 @@ class ServerConfig:
             raise ConfigError(f"未知日志级别: {self.log_level}")
         if not isinstance(self.dev_mode, bool) or not isinstance(self.log_json, bool):
             raise ConfigError("dev_mode 与 log_json 必须为布尔值")
+        if not isinstance(self.auto_create_schema, bool):
+            raise ConfigError("auto_create_schema 必须为布尔值")
+        try:
+            url = make_url(self.database_url)
+        except ArgumentError as error:
+            raise ConfigError(f"database_url 非法: {error}") from error
+        if "+" not in url.drivername:
+            raise ConfigError("database_url 必须指定异步驱动: 例如 sqlite+aiosqlite")
+
+    def describe(self) -> dict[str, object]:
+        """Redacted view for logs and ``--check``."""
+        return {
+            "host": self.host,
+            "port": self.port,
+            "max_connections": self.max_connections,
+            "database_url": render_database_url(make_url(self.database_url), hide_password=True),
+            "auto_create_schema": self.auto_create_schema,
+            "tls": self.tls_cert is not None,
+            "log_level": self.log_level,
+            "dev_mode": self.dev_mode,
+        }
+
+    def __repr__(self) -> str:
+        return f"ServerConfig({self.describe()})"
 
     @classmethod
     def load(cls, path: Path) -> ServerConfig:
@@ -66,7 +118,7 @@ class ServerConfig:
         unknown = set(values) - set(cls.__dataclass_fields__)
         if unknown:
             raise ConfigError("未知配置项: " + ", ".join(sorted(unknown)))
-        for name in ("database", "tls_cert", "tls_key"):
+        for name in ("tls_cert", "tls_key"):
             value = values.get(name)
             if value is None:
                 continue
@@ -83,6 +135,12 @@ class ServerConfig:
                 values[name] = bytes.fromhex(value)
             except ValueError as error:
                 raise ConfigError(f"{name} 不是合法十六进制") from error
+        if isinstance(values.get("database_url"), str):
+            try:
+                url = resolve_sqlite_url(make_url(values["database_url"]), path.parent)
+            except ArgumentError as error:
+                raise ConfigError(f"database_url 非法: {error}") from error
+            values["database_url"] = render_database_url(url)
         if isinstance(values.get("log_level"), str):
             values["log_level"] = values["log_level"].upper()
         return cls(**values)

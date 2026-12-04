@@ -51,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"配置错误: {error}", file=sys.stderr)
         return 2
     if args.check:
-        print(config)
+        print(config.describe())
         return 0
     try:
         asyncio.run(serve(config))

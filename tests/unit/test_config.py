@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import make_url
 
 from els_server.config import ConfigError, ServerConfig
 
@@ -11,14 +12,14 @@ def write_config(tmp_path: Path, body: str) -> Path:
     return path
 
 
-def test_load_resolves_paths(tmp_path: Path) -> None:
+def test_load_resolves_relative_sqlite_url(tmp_path: Path) -> None:
     path = write_config(
         tmp_path,
-        '[server]\nhost = "127.0.0.1"\nport = 12345\ndatabase = "state/db.sqlite3"\n',
+        '[server]\ndatabase_url = "sqlite+aiosqlite:///../state/db.sqlite3"\n',
     )
     config = ServerConfig.load(path)
-    assert config.port == 12345
-    assert config.database == (tmp_path / "state" / "db.sqlite3").resolve()
+    url = make_url(config.database_url)
+    assert Path(url.database) == (tmp_path.parent / "state" / "db.sqlite3").resolve()
 
 
 def test_load_parses_hex_keys(tmp_path: Path) -> None:
@@ -49,3 +50,14 @@ def test_rejects_partial_tls() -> None:
 
 def test_allows_ephemeral_port() -> None:
     assert ServerConfig(port=0).port == 0
+
+
+def test_rejects_sync_driver() -> None:
+    with pytest.raises(ConfigError):
+        ServerConfig(database_url="sqlite:///state/db.sqlite3")
+
+
+def test_describe_redacts_password() -> None:
+    config = ServerConfig(database_url="postgresql+asyncpg://user:secret@localhost/db")
+    assert "secret" not in repr(config)
+    assert "secret" not in str(config.describe())

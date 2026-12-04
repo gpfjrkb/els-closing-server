@@ -7,7 +7,7 @@ from .domain import PING_KIND, Context, HandlerRegistry, ping
 from .gateway import Authenticator, DevAuthenticator, Gateway, RejectAllAuthenticator, build_ssl_context
 from .observability import Metrics
 from .session import SessionRegistry
-from .storage import SqliteRepository, WriteBehind
+from .storage import Database, SqlAlchemyRepository, WriteBehind
 from .world import Scheduler, World
 
 
@@ -15,7 +15,8 @@ class Application:
     def __init__(self, config: ServerConfig) -> None:
         self.config = config
         self.metrics = Metrics()
-        self.repository = SqliteRepository(config.database)
+        self.database = Database(config.database_url)
+        self.repository = SqlAlchemyRepository(self.database)
         self.storage = WriteBehind(self.repository)
         self.world = World()
         self.scheduler = Scheduler()
@@ -34,6 +35,8 @@ class Application:
         )
 
     async def start(self) -> tuple[str, int]:
+        if self.config.auto_create_schema:
+            await self.database.create_schema()
         await self.storage.start()
         return await self.gateway.start()
 

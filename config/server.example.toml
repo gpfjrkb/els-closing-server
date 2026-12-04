@@ -8,7 +8,14 @@ max_connections = 192
 idle_timeout = 300.0
 frame_timeout = 15.0
 shutdown_timeout = 15.0
-database = "../state/server.sqlite3"
+
+# SQLAlchemy 异步 URL；相对 SQLite 路径按本文件所在目录解析。
+# PostgreSQL: postgresql+asyncpg://user:pass@host/db
+# MySQL:      mysql+aiomysql://user:pass@host/db
+database_url = "sqlite+aiosqlite:///../state/server.sqlite3"
+# 仅本地开发使用；生产用 `alembic upgrade head`。
+auto_create_schema = true
+
 log_level = "INFO"
 log_json = true
 dev_mode = false

@@ -16,7 +16,8 @@ src/els_server/
 ├─ session.py       每账号串行 mailbox
 ├─ world.py         分片锁与周期调度
 ├─ domain.py        命令 / 回复 / 处理器注册
-├─ storage.py       SQLite 仓储与写后置队列
+├─ models.py        SQLAlchemy 模型
+├─ storage.py       SQLAlchemy 异步仓储与写后置队列
 └─ observability.py 结构化日志与计数器
 ```
 
@@ -36,7 +37,16 @@ uv run python -m els_server --config config/server.toml
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest
+uv run alembic upgrade head        # 生产/部署用迁移；本地也可用 auto_create_schema
 ```
+
+## 数据库
+
+- ORM：SQLAlchemy 2.0 async，同一套模型适配 SQLite / PostgreSQL / MySQL。
+- 默认 `sqlite+aiosqlite`；PostgreSQL / MySQL 需要装对应 extra：
+  `uv sync --extra postgres` 或 `uv sync --extra mysql`。
+- `auto_create_schema = true` 只用于本地；生产用 Alembic 迁移。
+- 写路径经 `WriteBehind` 批提交，业务代码不直接开事务。
 
 ## 当前边界
 
