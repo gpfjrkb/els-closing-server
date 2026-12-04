@@ -1,40 +1,32 @@
-"""Connection gateway: TLS, frame loop, session attachment and dispatch."""
+"""Connection gateway: JSON handshake, account auth, welcome key rotation, frames."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
+import secrets
 import socket
 import ssl
-from typing import Protocol
 
+from .accounts import AccountError, AccountRegistry, Identity, RateLimiter
 from .config import ServerConfig
 from .domain import Command, Context, HandlerRegistry
-from .protocol import Event, FrameStream, Keys, ProtocolError, welcome_event
+from .friends_wire import read_json, write_json
+from .protocol import Event, FrameStream, Keys, ProtocolError
 from .session import Session, SessionRegistry
 
 logger = logging.getLogger(__name__)
 
-
-class Authenticator(Protocol):
-    """Resolve the first event of a connection to an account name."""
-
-    async def authenticate(self, connection_id: str, event: Event) -> str | None: ...
-
-
-class DevAuthenticator:
-    """Local-only placeholder: one account per connection."""
-
-    async def authenticate(self, connection_id: str, event: Event) -> str | None:
-        return connection_id
-
-
-class RejectAllAuthenticator:
-    """Safe default until the real handshake is ported."""
-
-    async def authenticate(self, connection_id: str, event: Event) -> str | None:
-        return None
+NATIVE_FIELDS = (
+    frozenset({"name", "token"}),
+    frozenset({"name", "token", "role"}),
+    frozenset({"name", "token", "role", "relay_control_version"}),
+)
+ROLES = frozenset({"relay", "client-notices"})
+OP_ERRORS = frozenset(
+    {"invalid_name", "invalid_password", "name_taken", "registration_full", "bad_credentials", "rate_limited"}
+)
 
 
 def build_ssl_context(config: ServerConfig) -> ssl.SSLContext | None:
@@ -53,21 +45,20 @@ class Gateway:
         self,
         config: ServerConfig,
         *,
+        accounts: AccountRegistry,
         sessions: SessionRegistry,
         handlers: HandlerRegistry,
         context: Context,
-        authenticator: Authenticator,
         ssl_context: ssl.SSLContext | None = None,
-        send_welcome: bool = False,
     ) -> None:
         self._config = config
+        self._accounts = accounts
         self._sessions = sessions
         self._handlers = handlers
         self._context = context
-        self._authenticator = authenticator
         self._ssl_context = ssl_context
-        self._send_welcome = send_welcome
-        self._keys = Keys(config.mac_key, config.encryption_key)
+        self._bootstrap_keys = Keys(config.mac_key, config.encryption_key)
+        self._rate = RateLimiter()
         self._server: asyncio.AbstractServer | None = None
         self._connections: set[asyncio.Task[None]] = set()
         self._next_id = 0
@@ -116,27 +107,53 @@ class Gateway:
         connection_id: int,
     ) -> None:
         session: Session | None = None
-        stream = FrameStream(
-            reader,
-            writer,
-            self._keys,
-            idle_timeout=self._config.idle_timeout,
-            frame_timeout=self._config.frame_timeout,
-        )
         try:
             sock = writer.get_extra_info("socket")
             if sock is not None:
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            if self._send_welcome:
-                await stream.write_event(welcome_event(self._keys, 0))
+            try:
+                document = await read_json(reader, timeout=self._config.authentication_timeout)
+            except asyncio.IncompleteReadError, TimeoutError, ValueError, OSError:
+                return
+
+            peer = writer.get_extra_info("peername")
+            host = peer[0] if peer else ""
+            if "op" in document:
+                reply = await self._account_api(document, host)
+                await write_json(writer, reply, timeout=self._config.write_timeout)
+                return
+
+            identity, role = await self._native_auth(document)
+            if identity is None:
+                await write_json(writer, {"ok": False}, timeout=self._config.write_timeout)
+                return
+            if role is not None:
+                # relay/client-notices exist in the original but are not ported yet.
+                logger.info("role_not_ported", extra={"fields": {"connection": connection_id, "role": role}})
+                await write_json(
+                    writer,
+                    {"ok": False, "error": "unsupported_role"},
+                    timeout=self._config.write_timeout,
+                )
+                return
+
+            await write_json(writer, self._auth_ok(identity), timeout=self._config.write_timeout)
+            session = await self._sessions.attach(identity.name, session_id=f"conn-{connection_id}")
+
+            keys = Keys(secrets.token_bytes(8), secrets.token_bytes(8))
+            spi = secrets.randbelow(65535) + 1
+            stream = FrameStream(
+                reader,
+                writer,
+                self._bootstrap_keys,
+                idle_timeout=self._config.idle_timeout,
+                frame_timeout=self._config.frame_timeout,
+            )
+            await stream.write_welcome(keys, spi, timeout=self._config.write_timeout)
+            stream.switch(keys, spi=spi, out_sequence=2, in_sequence=1)
+
             while True:
                 event = await stream.read_event()
-                if session is None:
-                    account = await self._authenticator.authenticate(str(connection_id), event)
-                    if account is None:
-                        logger.warning("authentication_rejected", extra={"fields": {"connection": connection_id}})
-                        return
-                    session = await self._sessions.attach(account, session_id=f"conn-{connection_id}")
                 command = Command(
                     kind=event.kind,
                     payload=event.payload,
@@ -168,3 +185,66 @@ class Gateway:
                 writer.close()
                 with contextlib.suppress(OSError):
                     await writer.wait_closed()
+
+    async def _native_auth(self, document: dict[str, object]) -> tuple[Identity | None, str | None]:
+        if frozenset(document) not in NATIVE_FIELDS:
+            return None, None
+        role = document.get("role")
+        if role is not None and (not isinstance(role, str) or role not in ROLES):
+            return None, None
+        if "relay_control_version" in document:
+            version = document["relay_control_version"]
+            if role != "relay" or type(version) is not int or version != 1:
+                return None, None
+        try:
+            identity = await self._accounts.authenticate(document.get("name"), document.get("token"))
+        except AccountError:
+            return None, None
+        return identity, role if isinstance(role, str) else None
+
+    def _auth_ok(self, identity: Identity) -> dict[str, object]:
+        return {
+            "ok": True,
+            "account_id": identity.id,
+            "probe_port": self._config.probe_port,
+            "relay_version": 1,
+            "relay_control_version": 1,
+            "pvp_support_version": 1,
+        }
+
+    async def _account_api(self, document: dict[str, object], host: str) -> dict[str, object]:
+        op = document.get("op")
+        if op == "status" and set(document) == {"op"}:
+            return await self._accounts.status()
+        if op == "resume" and set(document) == {"op", "name", "token"}:
+            if not self._rate.allow(host, "resume"):
+                return {"ok": False, "error": "rate_limited"}
+            try:
+                identity = await self._accounts.authenticate(document["name"], document["token"])
+            except AccountError:
+                return {"ok": False, "error": "bad_credentials"}
+            return {"ok": True, "account_id": identity.id, "name": identity.name}
+        if op in ("register", "login") and set(document) == {"op", "name", "password"}:
+            if not self._rate.allow(host, str(op)):
+                return {"ok": False, "error": "rate_limited"}
+            if op == "register" and not self._config.registration_enabled:
+                return {"ok": False, "error": "registration_closed"}
+            try:
+                if op == "register":
+                    issued = await self._accounts.register(document["name"], document["password"])
+                else:
+                    issued = await self._accounts.password_login(document["name"], document["password"])
+            except AccountError as error:
+                code = str(error)
+                if code not in OP_ERRORS:
+                    code = "invalid_request"
+                return {"ok": False, "error": code}
+            return {
+                "ok": True,
+                "api_version": 1,
+                "account_id": issued.account_id,
+                "name": issued.name,
+                "token": issued.token,
+                "expires": issued.expires,
+            }
+        return {"ok": False, "error": "invalid_request"}

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from .accounts import AccountRegistry
 from .config import ServerConfig
+from .db import Database, KVRepository, WriteBehind
 from .domain import PING_KIND, Context, HandlerRegistry, ping
-from .gateway import Authenticator, DevAuthenticator, Gateway, RejectAllAuthenticator, build_ssl_context
+from .gateway import Gateway, build_ssl_context
 from .observability import Metrics
 from .session import SessionRegistry
-from .storage import Database, SqlAlchemyRepository, WriteBehind
 from .world import Scheduler, World
 
 
@@ -16,21 +17,25 @@ class Application:
         self.config = config
         self.metrics = Metrics()
         self.database = Database(config.database_url)
-        self.repository = SqlAlchemyRepository(self.database)
+        self.repository = KVRepository(self.database)
         self.storage = WriteBehind(self.repository)
+        self.accounts = AccountRegistry(
+            self.database,
+            registration_enabled=config.registration_enabled,
+            max_accounts=config.max_registered_accounts,
+        )
         self.world = World()
         self.scheduler = Scheduler()
         self.sessions = SessionRegistry()
         self.handlers = HandlerRegistry()
         self.handlers.register(PING_KIND, ping)
         self.context = Context(world=self.world, storage=self.storage, metrics=self.metrics)
-        authenticator: Authenticator = DevAuthenticator() if config.dev_mode else RejectAllAuthenticator()
         self.gateway = Gateway(
             config,
+            accounts=self.accounts,
             sessions=self.sessions,
             handlers=self.handlers,
             context=self.context,
-            authenticator=authenticator,
             ssl_context=build_ssl_context(config),
         )
 

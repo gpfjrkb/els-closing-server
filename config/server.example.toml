@@ -4,9 +4,12 @@
 [server]
 host = "127.0.0.1"
 port = 19400
+probe_port = 19401
 max_connections = 192
 idle_timeout = 300.0
 frame_timeout = 15.0
+authentication_timeout = 8.0
+write_timeout = 10.0
 shutdown_timeout = 15.0
 
 # SQLAlchemy 异步 URL；相对 SQLite 路径按本文件所在目录解析。
@@ -15,10 +18,11 @@ shutdown_timeout = 15.0
 database_url = "sqlite+aiosqlite:///../state/server.sqlite3"
 # 仅本地开发使用；生产用 `alembic upgrade head`。
 auto_create_schema = true
+registration_enabled = false
+max_registered_accounts = 64
 
 log_level = "INFO"
 log_json = true
-dev_mode = false
 
 # 协议层密钥（十六进制，8 字节）。正式握手接入后由协商结果替换。
 mac_key = "c0d3bdc3b7ceb8b8"

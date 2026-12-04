@@ -10,7 +10,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from els_server.models import Base
+from els_server.db.metadata import Base
 
 config = context.config
 if config.config_file_name is not None:

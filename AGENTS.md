@@ -19,12 +19,13 @@
 ## 结构
 
 - `src/els_server/protocol.py`：帧、事件、welcome 编解码
-- `src/els_server/gateway.py`：TLS、连接、帧循环
+- `src/els_server/friends_wire.py`：JSON 握手信封
+- `src/els_server/gateway.py`：JSON 握手、认证、welcome 密钥轮换、帧循环
 - `src/els_server/session.py`：每账号串行 mailbox
 - `src/els_server/world.py`：分片锁、周期调度
 - `src/els_server/domain.py`：命令、回复、处理器注册
-- `src/els_server/models.py`：SQLAlchemy 模型
-- `src/els_server/storage.py`：SQLAlchemy 异步仓储、写后置
+- `src/els_server/db/`：SQLAlchemy 引擎、写后置、KV、模型汇总
+- `src/els_server/accounts/`：账号模型与注册表
 - `src/els_server/app.py`：组合根与生命周期
 - `src/els_server/config.py`：TOML 配置
 - `src/els_server/observability.py`：日志与指标
@@ -39,6 +40,7 @@ uv run ruff format --check .
 uv run pytest
 uv run alembic upgrade head
 uv run python -m els_server --config config/server.toml
+uv run python -m els_server --config config/server.toml --create-account tester
 uv run els-control --config config/server.toml --host 127.0.0.1 --port 18765
 ```
 
@@ -54,7 +56,8 @@ Python 一律 `uv run`，不要 `pip` / 系统 Python。
 ## 数据库规则
 
 - 只用 SQLAlchemy 2.0 async；不要在业务代码里直接 `sqlite3` 或手写连接。
-- 模型放 `models.py`；每个新表配一条 Alembic revision。
+- 模型按领域放 `<feature>/models.py`，在 `db/metadata.py` 汇总；每个新表配一条 Alembic revision。
+- `db/engine.py` 只负责引擎/会话；仓储放对应领域或 `db/`，不要把表定义塞进 `engine.py`。
 - 业务写入走 `WriteBehind`；不要在请求路径里直接提交长事务。
 - 本地可开 `auto_create_schema`；生产只走 `alembic upgrade head`。
 - `aiosqlite` 默认随运行时安装，用于 SQLite；PostgreSQL/MySQL 用对应 extra。

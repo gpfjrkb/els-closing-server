@@ -43,17 +43,21 @@ def render_database_url(url: URL, *, hide_password: bool = False) -> str:
 class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 19400
+    probe_port: int = 19401
     max_connections: int = 192
     idle_timeout: float = 300.0
     frame_timeout: float = 15.0
+    authentication_timeout: float = 8.0
+    write_timeout: float = 10.0
     shutdown_timeout: float = 15.0
     database_url: str = "sqlite+aiosqlite:///state/server.sqlite3"
     auto_create_schema: bool = False
+    registration_enabled: bool = False
+    max_registered_accounts: int = 64
     tls_cert: Path | None = None
     tls_key: Path | None = None
     log_level: str = "INFO"
     log_json: bool = True
-    dev_mode: bool = False
     mac_key: bytes = bytes.fromhex("c0d3bdc3b7ceb8b8")
     encryption_key: bytes = bytes.fromhex("c7d8c4bfb5e9c0fd")
 
@@ -64,9 +68,11 @@ class ServerConfig:
             raise ConfigError(f"host 不是合法 IP: {self.host}") from error
         if not 0 <= self.port <= 65535:
             raise ConfigError("port 必须在 0..65535")
+        if not 1 <= self.probe_port <= 65535:
+            raise ConfigError("probe_port 必须在 1..65535")
         if not 1 <= self.max_connections <= 4096:
             raise ConfigError("max_connections 必须在 1..4096")
-        for name in ("idle_timeout", "frame_timeout", "shutdown_timeout"):
+        for name in ("idle_timeout", "frame_timeout", "authentication_timeout", "write_timeout", "shutdown_timeout"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
                 raise ConfigError(f"{name} 必须为正数")
@@ -76,10 +82,14 @@ class ServerConfig:
             raise ConfigError("协议密钥必须为 8 字节")
         if self.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ConfigError(f"未知日志级别: {self.log_level}")
-        if not isinstance(self.dev_mode, bool) or not isinstance(self.log_json, bool):
-            raise ConfigError("dev_mode 与 log_json 必须为布尔值")
+        if not isinstance(self.log_json, bool):
+            raise ConfigError("log_json 必须为布尔值")
         if not isinstance(self.auto_create_schema, bool):
             raise ConfigError("auto_create_schema 必须为布尔值")
+        if not isinstance(self.registration_enabled, bool):
+            raise ConfigError("registration_enabled 必须为布尔值")
+        if not isinstance(self.max_registered_accounts, int) or not 2 <= self.max_registered_accounts <= 500:
+            raise ConfigError("max_registered_accounts 必须在 2..500")
         try:
             url = make_url(self.database_url)
         except ArgumentError as error:
@@ -92,12 +102,14 @@ class ServerConfig:
         return {
             "host": self.host,
             "port": self.port,
+            "probe_port": self.probe_port,
             "max_connections": self.max_connections,
             "database_url": render_database_url(make_url(self.database_url), hide_password=True),
             "auto_create_schema": self.auto_create_schema,
+            "registration_enabled": self.registration_enabled,
+            "max_registered_accounts": self.max_registered_accounts,
             "tls": self.tls_cert is not None,
             "log_level": self.log_level,
-            "dev_mode": self.dev_mode,
         }
 
     def __repr__(self) -> str:

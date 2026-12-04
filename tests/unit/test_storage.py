@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from els_server.storage import Database, SqlAlchemyRepository, WriteBehind
+from els_server.db import Database, KVRepository, WriteBehind
 
 
 def sqlite_url(tmp_path: Path) -> str:
@@ -10,7 +10,7 @@ def sqlite_url(tmp_path: Path) -> str:
 async def test_repository_roundtrip(tmp_path: Path) -> None:
     database = Database(sqlite_url(tmp_path))
     await database.create_schema()
-    repository = SqlAlchemyRepository(database)
+    repository = KVRepository(database)
     await repository.put_many([("a", b"1"), ("b", b"2")])
     assert await repository.get("a") == b"1"
     assert await repository.get("b") == b"2"
@@ -21,7 +21,7 @@ async def test_repository_roundtrip(tmp_path: Path) -> None:
 async def test_write_behind_flushes_on_close(tmp_path: Path) -> None:
     database = Database(sqlite_url(tmp_path))
     await database.create_schema()
-    repository = SqlAlchemyRepository(database)
+    repository = KVRepository(database)
     write_behind = WriteBehind(repository)
     await write_behind.start()
     await write_behind.submit("a", b"1")
@@ -32,6 +32,6 @@ async def test_write_behind_flushes_on_close(tmp_path: Path) -> None:
     await write_behind.close()
 
     reopened = Database(sqlite_url(tmp_path))
-    reopened_repository = SqlAlchemyRepository(reopened)
+    reopened_repository = KVRepository(reopened)
     assert await reopened_repository.get("c") == b"3"
     await reopened_repository.close()

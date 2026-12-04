@@ -12,12 +12,19 @@ src/els_server/
 ├─ app.py           游戏服组合根与生命周期
 ├─ config.py        TOML 配置与校验
 ├─ protocol.py      线协议编解码（帧 / 事件 / welcome）
-├─ gateway.py       TLS、帧读取、连接 → 会话
+├─ friends_wire.py  JSON 握手信封
+├─ gateway.py       JSON 握手、认证、welcome 密钥轮换、帧循环
 ├─ session.py       每账号串行 mailbox
 ├─ world.py         分片锁与周期调度
 ├─ domain.py        命令 / 回复 / 处理器注册
-├─ models.py        SQLAlchemy 模型
-├─ storage.py       SQLAlchemy 异步仓储与写后置队列
+├─ db/              SQLAlchemy 基础设施
+│  ├─ engine.py     Database / 会话工厂
+│  ├─ write_behind.py
+│  ├─ kv.py
+│  └─ metadata.py   汇总所有模型
+├─ accounts/        账号领域
+│  ├─ models.py     accounts / passwords / sessions
+│  └─ registry.py   认证、注册、登录、限流
 ├─ observability.py 结构化日志与计数器
 └─ control/         FastAPI 控制面（独立进程）
    ├─ app.py        应用工厂与 CLI
@@ -30,10 +37,11 @@ src/els_server/
 ```powershell
 uv sync --dev
 Copy-Item config/server.example.toml config/server.toml
+# 首次创建账号，输出只显示一次的 token
+uv run python -m els_server --config config/server.toml --create-account tester
+# 启动游戏服
 uv run python -m els_server --config config/server.toml
 ```
-
-本地联调时把 `dev_mode` 设为 `true`；生产环境必须换成真正的认证实现。
 
 控制面是独立进程：
 
@@ -68,7 +76,8 @@ uv run alembic upgrade head        # 生产/部署用迁移；本地也可用 au
 
 ## 当前边界
 
-- 协议帧、事件、welcome 已实现；游戏业务处理器尚未移植。
-- 认证握手是占位实现；`dev_mode` 仅用于本地。
-- 持久化只有最小 KV 仓储；领域表结构随后续模块加入。
+- 协议帧、事件、welcome、JSON 握手已实现。
+- 账号库支持 token 认证、注册、密码登录、resume 与 session。
+- `relay` / `client-notices` / `diagnostic` 分支未移植。
+- 游戏业务处理器尚未移植；持久化目前是账号表 + KV 骨架。
 - 客户端不可改，线格式保持不变。

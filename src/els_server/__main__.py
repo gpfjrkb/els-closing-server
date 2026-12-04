@@ -4,17 +4,40 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import signal
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from .accounts import AccountError, AccountRegistry
 from .app import Application
 from .config import ConfigError, ServerConfig
+from .db import Database
 from .observability import configure_logging
 
 logger = logging.getLogger("els_server")
+
+
+async def create_account(config: ServerConfig, name: str) -> int:
+    database = Database(config.database_url)
+    try:
+        if config.auto_create_schema:
+            await database.create_schema()
+        registry = AccountRegistry(
+            database,
+            registration_enabled=config.registration_enabled,
+            max_accounts=config.max_registered_accounts,
+        )
+        result = await registry.create(name)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    except AccountError as error:
+        print(f"创建账号失败: {error}", file=sys.stderr)
+        return 2
+    finally:
+        await database.close()
 
 
 async def serve(config: ServerConfig) -> None:
@@ -29,7 +52,7 @@ async def serve(config: ServerConfig) -> None:
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
 
     host, port = await application.start()
-    logger.info("listening", extra={"fields": {"host": host, "port": port, "dev_mode": config.dev_mode}})
+    logger.info("listening", extra={"fields": {"host": host, "port": port}})
     try:
         await stop.wait()
     finally:
@@ -44,6 +67,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="els_server")
     parser.add_argument("--config", type=Path, default=Path("config/server.toml"))
     parser.add_argument("--check", action="store_true", help="只校验配置并退出")
+    parser.add_argument("--create-account", metavar="NAME", help="创建账号并打印 token")
     args = parser.parse_args(argv)
     try:
         config = ServerConfig.load(args.config)
@@ -53,6 +77,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.check:
         print(config.describe())
         return 0
+    if args.create_account:
+        return asyncio.run(create_account(config, args.create_account))
     try:
         asyncio.run(serve(config))
     except KeyboardInterrupt:

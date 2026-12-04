@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from .db import WriteBehind
 from .observability import Metrics
-from .storage import WriteBehind
 from .world import World
 
 PING_KIND = 0xFFFF

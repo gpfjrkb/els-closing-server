@@ -19,8 +19,8 @@ from fastapi import FastAPI
 
 from .. import __version__
 from ..config import ConfigError, ServerConfig
+from ..db import Database
 from ..observability import Metrics, configure_logging
-from ..storage import Database
 from .routes import health, status
 
 

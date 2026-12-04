@@ -34,6 +34,10 @@ class Keys:
             raise ProtocolError("协议密钥必须为 8 字节")
 
 
+# Little-endian immediates at RVA 0x3a0cc90 in the client build.
+BOOTSTRAP_KEYS = Keys(bytes.fromhex("c0d3bdc3b7ceb8b8"), bytes.fromhex("c7d8c4bfb5e9c0fd"))
+
+
 @dataclass(frozen=True, slots=True)
 class SecureFrame:
     sequence: int
@@ -180,16 +184,28 @@ class FrameStream:
         writer: asyncio.StreamWriter,
         keys: Keys,
         *,
+        spi: int = 0,
+        out_sequence: int = 1,
+        in_sequence: int = 1,
         idle_timeout: float = 300.0,
         frame_timeout: float = 15.0,
     ) -> None:
         self._reader = reader
         self._writer = writer
         self._keys = keys
+        self._spi = spi
+        self._out_sequence = out_sequence
+        self._in_sequence = in_sequence
         self._idle_timeout = idle_timeout
         self._frame_timeout = frame_timeout
-        self._out_sequence = 1
         self.last_sequence = 0
+
+    def switch(self, keys: Keys, *, spi: int, out_sequence: int = 2, in_sequence: int = 1) -> None:
+        """Rotate to the session keys after the welcome frame."""
+        self._keys = keys
+        self._spi = spi
+        self._out_sequence = out_sequence
+        self._in_sequence = in_sequence
 
     async def read_event(self) -> Event:
         header = await asyncio.wait_for(self._reader.readexactly(8), self._idle_timeout)
@@ -197,12 +213,24 @@ class FrameStream:
         if not MIN_FRAME <= length <= MAX_FRAME:
             raise ProtocolError("非法帧长度")
         body = await asyncio.wait_for(self._reader.readexactly(length - 8), self._frame_timeout)
-        frame = decode_frame(header + body, self._keys)
+        frame = decode_frame(header + body, self._keys, expected_sequence=self._in_sequence)
+        self._in_sequence += 1
         self.last_sequence = frame.sequence
         return decode_event(frame.plaintext)
 
     async def write_event(self, event: Event) -> None:
-        wire = encode_frame(encode_event(event), self._keys, sequence=self._out_sequence)
+        wire = encode_frame(
+            encode_event(event),
+            self._keys,
+            spi=self._spi,
+            sequence=self._out_sequence,
+        )
         self._out_sequence += 1
         self._writer.write(wire)
         await self._writer.drain()
+
+    async def write_welcome(self, keys: Keys, spi: int, *, timeout: float) -> None:
+        """The welcome frame is encrypted with the pre-negotiation keys."""
+        wire = encode_frame(encode_event(welcome_event(keys, spi)), self._keys)
+        self._writer.write(wire)
+        await asyncio.wait_for(self._writer.drain(), timeout)

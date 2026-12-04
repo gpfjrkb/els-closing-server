@@ -6,8 +6,8 @@ import secrets
 
 from fastapi import Header, HTTPException, Request
 
+from ..db import Database
 from ..observability import Metrics
-from ..storage import Database
 
 
 def get_database(request: Request) -> Database:

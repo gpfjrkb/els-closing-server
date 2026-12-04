@@ -52,6 +52,16 @@ def test_allows_ephemeral_port() -> None:
     assert ServerConfig(port=0).port == 0
 
 
+def test_rejects_bad_probe_port() -> None:
+    with pytest.raises(ConfigError):
+        ServerConfig(probe_port=0)
+
+
+def test_rejects_bad_registration_capacity() -> None:
+    with pytest.raises(ConfigError):
+        ServerConfig(max_registered_accounts=1)
+
+
 def test_rejects_sync_driver() -> None:
     with pytest.raises(ConfigError):
         ServerConfig(database_url="sqlite:///state/db.sqlite3")
